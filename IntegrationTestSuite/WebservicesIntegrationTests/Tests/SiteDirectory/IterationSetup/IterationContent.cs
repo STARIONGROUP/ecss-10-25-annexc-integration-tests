@@ -141,7 +141,9 @@ namespace WebservicesIntegrationTests
         /// <summary>
         /// Gets the iids of the things that the server intentionally does not carry over to a new iteration: the
         /// Publications, and the Relationships that relate a Publication (removed by the cascading delete of the
-        /// Publication)
+        /// Publication). The model log entries are excluded too: they are contained by the EngineeringModel, so a
+        /// deep GET returns the current log entries for every iteration, including the ones written after the
+        /// source iteration was frozen.
         /// </summary>
         /// <param name="things">All things of the iteration</param>
         /// <returns>The iids</returns>
@@ -157,6 +159,10 @@ namespace WebservicesIntegrationTests
                 .Select(x => x["iid"].Value<string>());
 
             publications.UnionWith(relationshipsToPublications.ToList());
+
+            publications.UnionWith(things
+                .Where(x => x["classKind"].Value<string>() is "ModelLogEntry" or "LogEntryChangelogItem")
+                .Select(x => x["iid"].Value<string>()));
 
             return publications;
         }
