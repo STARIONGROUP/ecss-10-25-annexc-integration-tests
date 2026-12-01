@@ -223,6 +223,36 @@ namespace WebservicesIntegrationTests
             Assert.That((string)storedElementDefinition[PropertyNames.Name], Is.EqualTo("Test Element Definition"));
         }
 
+        [Category("POST")]
+        [TestCase("")]
+        [TestCase("&waitTime=30")]
+        public void VerifyThatAPostWithRevisionNumberReturnsTheChangesSinceThatRevisionWithWebApi(string otherQueryParameters)
+        {
+            // the first POST creates an ElementDefinition in revision 2 of the EngineeringModel
+            var iterationUri = new Uri($"{this.Settings.Hostname}/EngineeringModel/9ec982e4-ef72-4953-aa85-b158a95d8d56/iteration/e163c5ad-f32b-4387-b805-f4b34600bc2c");
+            var postBody = this.GetJsonFromFile(this.GetPath("Tests/EngineeringModel/ElementDefinition/PostNewElementDefinition.json"));
+
+            this.WebClient.PostDto(iterationUri, postBody);
+
+            // the second POST says that the client has revision 1, so the response holds everything that has changed
+            // since revision 1: what the first POST changed as well as what this POST changes
+            var secondElementDefinitionIids = CreateIids(1);
+            var iterationWithRevisionUri = new Uri($"{this.Settings.Hostname}/EngineeringModel/9ec982e4-ef72-4953-aa85-b158a95d8d56/iteration/e163c5ad-f32b-4387-b805-f4b34600bc2c?revisionNumber=1{otherQueryParameters}");
+
+            var jArray = this.WebClient.PostDto(iterationWithRevisionUri, CreateBulkElementDefinitionPostBody(secondElementDefinitionIids, withUnknownCategory: false));
+
+            var engineeringModel = jArray.Single(x => (string)x[PropertyNames.Iid] == "9ec982e4-ef72-4953-aa85-b158a95d8d56");
+            var firstElementDefinition = jArray.Single(x => (string)x[PropertyNames.Iid] == "f959dc33-58ff-4b6f-a3b0-d265690b4084");
+            var secondElementDefinition = jArray.Single(x => (string)x[PropertyNames.Iid] == secondElementDefinitionIids[0]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((int)engineeringModel[PropertyNames.RevisionNumber], Is.EqualTo(3));
+                Assert.That((int)firstElementDefinition[PropertyNames.RevisionNumber], Is.EqualTo(2), "the change of the first POST is in the response");
+                Assert.That((int)secondElementDefinition[PropertyNames.RevisionNumber], Is.EqualTo(3));
+            });
+        }
+
         [Test]
         [Category("POST")]
         public void VerifyThatElementDefinitionsAreCreatedInTheBackgroundWhenThePostExceedsItsWaitTimeWithWebApi()

@@ -479,6 +479,65 @@ namespace WebservicesIntegrationTests
         }
 
         [Test]
+        [Category("POST")]
+        public void VerifyThatAThingOfAModelCreatedFromAnExistingModelGetsANewRevisionWhenItIsUpdatedWithWebApi()
+        {
+            // the triggers of a model are disabled while it is created from an existing model. They assign the revision
+            // of a change to the changed things, so an update of the new model shows that they have been enabled again
+            var siteDirectoryUri = new Uri($"{this.Settings.Hostname}/SiteDirectory/f13de6f8-b03a-46e7-a492-53b2f260f294");
+            var postBody = this.GetJsonFromFile(this.GetPath("Tests/SiteDirectory/EngineeringModelSetup/PostEngineeringModelSetupBasedOnExistingModel.json"));
+
+            var jArray = this.WebClient.PostDto(siteDirectoryUri, postBody);
+
+            var engineeringModelSetup = jArray.Single(x => (string)x[PropertyNames.Iid] == "a54467e2-5cb4-450b-a081-1e2f8a6dcd80");
+            var iterationSetup = jArray.Single(x => (string)x[PropertyNames.ClassKind] == "IterationSetup");
+            var engineeringModelIid = (string)engineeringModelSetup[PropertyNames.EngineeringModelIid];
+            var iterationUri = new Uri($"{this.Settings.Hostname}/EngineeringModel/{engineeringModelIid}/iteration/{iterationSetup[PropertyNames.IterationIid]}");
+
+            // the things of the new model have new iids, so the ElementDefinition to update is read from it
+            jArray = this.WebClient.GetDto(new Uri($"{iterationUri}?extent=deep"));
+
+            var elementDefinition = jArray.First(x => (string)x[PropertyNames.ClassKind] == "ElementDefinition");
+            var elementDefinitionIid = (string)elementDefinition[PropertyNames.Iid];
+            var revisionNumberBeforeTheUpdate = (int)elementDefinition[PropertyNames.RevisionNumber];
+
+            var updatePostBody = new JObject
+            {
+                ["_delete"] = new JArray(),
+                ["_create"] = new JArray(),
+                ["_update"] = new JArray(new JObject
+                {
+                    ["classKind"] = "ElementDefinition",
+                    ["iid"] = elementDefinitionIid,
+                    ["name"] = "Renamed in the new model"
+                })
+            };
+
+            jArray = this.WebClient.PostDto(iterationUri, updatePostBody.ToString());
+
+            var engineeringModel = jArray.Single(x => (string)x[PropertyNames.Iid] == engineeringModelIid);
+            var updatedElementDefinition = jArray.Single(x => (string)x[PropertyNames.Iid] == elementDefinitionIid);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((string)updatedElementDefinition[PropertyNames.Name], Is.EqualTo("Renamed in the new model"));
+                Assert.That((int)updatedElementDefinition[PropertyNames.RevisionNumber], Is.GreaterThan(revisionNumberBeforeTheUpdate));
+                Assert.That((int)updatedElementDefinition[PropertyNames.RevisionNumber], Is.EqualTo((int)engineeringModel[PropertyNames.RevisionNumber]));
+            });
+
+            // the update has been stored with its revision
+            jArray = this.WebClient.GetDto(new Uri($"{iterationUri}/element/{elementDefinitionIid}"));
+
+            var storedElementDefinition = jArray.Single(x => (string)x[PropertyNames.Iid] == elementDefinitionIid);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((string)storedElementDefinition[PropertyNames.Name], Is.EqualTo("Renamed in the new model"));
+                Assert.That((int)storedElementDefinition[PropertyNames.RevisionNumber], Is.EqualTo((int)updatedElementDefinition[PropertyNames.RevisionNumber]));
+            });
+        }
+
+        [Test]
         [Category("GET")]
         public void VerifyThatExpectedEngineeringModelSetupIsReturnedFromWebApi()
         {

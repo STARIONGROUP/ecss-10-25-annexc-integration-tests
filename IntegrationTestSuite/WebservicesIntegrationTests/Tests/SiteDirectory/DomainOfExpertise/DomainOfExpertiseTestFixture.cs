@@ -151,6 +151,36 @@ namespace WebservicesIntegrationTests
             DomainOfExpertiseTestFixture.VerifyProperties(domainOfExpertise);
         }
 
+        [Category("POST")]
+        [TestCase("")]
+        [TestCase("&waitTime=30")]
+        public void VerifyThatAPostWithRevisionNumberReturnsTheChangesSinceThatRevisionWithWebApi(string otherQueryParameters)
+        {
+            // the first POST creates a DomainOfExpertise in revision 2 of the SiteDirectory
+            var siteDirectoryUri = new Uri($"{this.Settings.Hostname}/SiteDirectory/f13de6f8-b03a-46e7-a492-53b2f260f294");
+            var postBody = this.GetJsonFromFile(this.GetPath("Tests/SiteDirectory/DomainOfExpertise/PostCreateDomainOfExpertise.json"));
+
+            this.WebClient.PostDto(siteDirectoryUri, postBody);
+
+            // the second POST says that the client has revision 1, so the response holds everything that has changed
+            // since revision 1: what the first POST changed as well as what this POST changes
+            var secondDomainOfExpertiseIids = CreateIids(1);
+            var siteDirectoryWithRevisionUri = new Uri($"{this.Settings.Hostname}/SiteDirectory/f13de6f8-b03a-46e7-a492-53b2f260f294?revisionNumber=1{otherQueryParameters}");
+
+            var jArray = this.WebClient.PostDto(siteDirectoryWithRevisionUri, CreateBulkDomainOfExpertisePostBody(secondDomainOfExpertiseIids, withUnknownCategory: false));
+
+            var siteDirectory = jArray.Single(x => (string)x["iid"] == "f13de6f8-b03a-46e7-a492-53b2f260f294");
+            var firstDomainOfExpertise = jArray.Single(x => (string)x["iid"] == "509b87d6-4262-476a-a12e-ee337df0d618");
+            var secondDomainOfExpertise = jArray.Single(x => (string)x["iid"] == secondDomainOfExpertiseIids[0]);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((int)siteDirectory["revisionNumber"], Is.EqualTo(3));
+                Assert.That((int)firstDomainOfExpertise["revisionNumber"], Is.EqualTo(2), "the change of the first POST is in the response");
+                Assert.That((int)secondDomainOfExpertise["revisionNumber"], Is.EqualTo(3));
+            });
+        }
+
         [Test]
         [Category("POST")]
         public void VerifyThatDomainsOfExpertiseAreCreatedInTheBackgroundWhenThePostExceedsItsWaitTimeWithWebApi()
