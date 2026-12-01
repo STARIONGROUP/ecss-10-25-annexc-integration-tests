@@ -85,24 +85,39 @@ namespace WebservicesIntegrationTests
 
         [Test]
         [Category("POST")]
-        public void VerifyThatFileCannotBeUploadedWithWaitTimeWithWebApi()
+        public async Task VerifyThatFileCanBeUploadedWithWaitTimeWithWebApi()
         {
-            // a multipart POST may not have a wait time: it is rejected and must not be processed
+            // a multipart POST may have a wait time: the upload completes well within it, so the POST answers with the
+            // changed things, like a POST without a wait time
             var iterationUri = new Uri($"{this.Settings.Hostname}/EngineeringModel/9ec982e4-ef72-4953-aa85-b158a95d8d56/iteration/e163c5ad-f32b-4387-b805-f4b34600bc2c?waitTime=30");
             var postJsonPath = this.GetPath("Tests/EngineeringModel/CommonFileStoreFile/PostNewFile.json");
             var postFilePath = this.GetPath("Tests/EngineeringModel/CommonFileStoreFile/2990BA2444A937A28E7B1E2465FCDF949B8F5368");
 
-            var exception = Assert.ThrowsAsync<HttpRequestException>(async () => await this.WebClient.PostFile(iterationUri, postJsonPath, postFilePath));
-            Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+            var jArray = await this.WebClient.PostFile(iterationUri, postJsonPath, postFilePath);
 
-            // the File of the rejected request has not been stored
+            Assert.That(jArray.Count, Is.EqualTo(4));
+
+            var engineeringModel = jArray.Single(x => (string)x[PropertyNames.Iid] == "9ec982e4-ef72-4953-aa85-b158a95d8d56");
+            var file = jArray.Single(x => (string)x[PropertyNames.Iid] == "8ac6db3e-9525-4f3e-93ea-707076c07fc1");
+            var fileRevision = jArray.Single(x => (string)x[PropertyNames.Iid] == "76e9b7fc-edc4-4ca3-89ba-eac014e7d9f8");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((int)engineeringModel[PropertyNames.RevisionNumber], Is.EqualTo(2));
+                Assert.That((string)file[PropertyNames.ClassKind], Is.EqualTo("File"));
+                Assert.That(((JArray)file[PropertyNames.FileRevision]).Select(x => (string)x), Is.EquivalentTo(new[] { "76e9b7fc-edc4-4ca3-89ba-eac014e7d9f8" }));
+                Assert.That((string)fileRevision[PropertyNames.ClassKind], Is.EqualTo("FileRevision"));
+                Assert.That((string)fileRevision[PropertyNames.ContentHash], Is.EqualTo("2990BA2444A937A28E7B1E2465FCDF949B8F5368"));
+            });
+
+            // the File has been stored
             var commonFileStoreUri = new Uri($"{this.Settings.Hostname}/EngineeringModel/9ec982e4-ef72-4953-aa85-b158a95d8d56/commonFileStore/8e5ca9cc-3da8-4e66-9172-7c3b2464a59c");
-            var jArray = this.WebClient.GetDto(commonFileStoreUri);
+            var commonFileStoreArray = this.WebClient.GetDto(commonFileStoreUri);
 
-            var commonFileStore = jArray.Single(x => (string)x[PropertyNames.Iid] == "8e5ca9cc-3da8-4e66-9172-7c3b2464a59c");
+            var commonFileStore = commonFileStoreArray.Single(x => (string)x[PropertyNames.Iid] == "8e5ca9cc-3da8-4e66-9172-7c3b2464a59c");
             var files = ((JArray)commonFileStore["file"]).Select(x => (string)x).ToList();
 
-            Assert.That(files, Does.Not.Contain("8ac6db3e-9525-4f3e-93ea-707076c07fc1"));
+            Assert.That(files, Does.Contain("8ac6db3e-9525-4f3e-93ea-707076c07fc1"));
         }
 
         [Test]
