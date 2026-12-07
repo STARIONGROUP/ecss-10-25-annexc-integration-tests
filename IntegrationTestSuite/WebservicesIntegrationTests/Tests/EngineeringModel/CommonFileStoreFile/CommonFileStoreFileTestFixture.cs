@@ -122,6 +122,63 @@ namespace WebservicesIntegrationTests
 
         [Test]
         [Category("POST")]
+        public async Task VerifyThatFileCanBeUploadedWhenTheFilePartComesBeforeTheJsonPartWithWebApi()
+        {
+            // the JSON post message does not have to be the first part of the multipart message
+            var iterationUri = new Uri($"{this.Settings.Hostname}/EngineeringModel/9ec982e4-ef72-4953-aa85-b158a95d8d56/iteration/e163c5ad-f32b-4387-b805-f4b34600bc2c");
+            var postJsonPath = this.GetPath("Tests/EngineeringModel/CommonFileStoreFile/PostNewFile.json");
+            var postFilePath = this.GetPath("Tests/EngineeringModel/CommonFileStoreFile/2990BA2444A937A28E7B1E2465FCDF949B8F5368");
+
+            var jArray = await this.WebClient.PostFileBeforeJson(iterationUri, postJsonPath, postFilePath);
+
+            Assert.That(jArray.Count, Is.EqualTo(4));
+
+            var engineeringModel = jArray.Single(x => (string)x[PropertyNames.Iid] == "9ec982e4-ef72-4953-aa85-b158a95d8d56");
+            var file = jArray.Single(x => (string)x[PropertyNames.Iid] == "8ac6db3e-9525-4f3e-93ea-707076c07fc1");
+            var fileRevision = jArray.Single(x => (string)x[PropertyNames.Iid] == "76e9b7fc-edc4-4ca3-89ba-eac014e7d9f8");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((int)engineeringModel[PropertyNames.RevisionNumber], Is.EqualTo(2));
+                Assert.That((string)file[PropertyNames.ClassKind], Is.EqualTo("File"));
+                Assert.That(((JArray)file[PropertyNames.FileRevision]).Select(x => (string)x), Is.EquivalentTo(new[] { "76e9b7fc-edc4-4ca3-89ba-eac014e7d9f8" }));
+                Assert.That((string)fileRevision[PropertyNames.ClassKind], Is.EqualTo("FileRevision"));
+                Assert.That((string)fileRevision[PropertyNames.ContentHash], Is.EqualTo("2990BA2444A937A28E7B1E2465FCDF949B8F5368"));
+            });
+
+            // the content of the file has been stored
+            var getFileUri = new Uri($"{this.Settings.Hostname}/EngineeringModel/9ec982e4-ef72-4953-aa85-b158a95d8d56/commonFileStore/8e5ca9cc-3da8-4e66-9172-7c3b2464a59c/file/8ac6db3e-9525-4f3e-93ea-707076c07fc1/fileRevision/76e9b7fc-edc4-4ca3-89ba-eac014e7d9f8?includeFileData=true");
+            var responseBody = await this.WebClient.GetFileResponseBody(getFileUri);
+
+            Assert.That(responseBody, Is.EqualTo(File.ReadAllBytes(postFilePath)));
+        }
+
+        [Test]
+        [Category("POST")]
+        public void VerifyThatAMultipartPostWithoutAJsonPartIsABadRequestWithWebApi()
+        {
+            var iterationUri = new Uri($"{this.Settings.Hostname}/EngineeringModel/9ec982e4-ef72-4953-aa85-b158a95d8d56/iteration/e163c5ad-f32b-4387-b805-f4b34600bc2c");
+            var postFilePath = this.GetPath("Tests/EngineeringModel/CommonFileStoreFile/2990BA2444A937A28E7B1E2465FCDF949B8F5368");
+
+            var exception = Assert.ThrowsAsync<HttpRequestException>(async () => await this.WebClient.PostFileWithoutJson(iterationUri, postFilePath));
+
+            Assert.That(exception.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
+
+            // nothing has been stored, and the server still answers
+            var commonFileStoreUri = new Uri($"{this.Settings.Hostname}/EngineeringModel/9ec982e4-ef72-4953-aa85-b158a95d8d56/commonFileStore/8e5ca9cc-3da8-4e66-9172-7c3b2464a59c");
+            var jArray = this.WebClient.GetDto(commonFileStoreUri);
+
+            var commonFileStore = jArray.Single(x => (string)x[PropertyNames.Iid] == "8e5ca9cc-3da8-4e66-9172-7c3b2464a59c");
+
+            Assert.Multiple(() =>
+            {
+                Assert.That((int)commonFileStore[PropertyNames.RevisionNumber], Is.EqualTo(1));
+                Assert.That(((JArray)commonFileStore[PropertyNames.File]).Select(x => (string)x), Is.EquivalentTo(new[] { "95bf0f17-1273-4338-98ae-839016242776" }));
+            });
+        }
+
+        [Test]
+        [Category("POST")]
         public void VerifyThatFileAndSubsequentRevisionCannotBeUploadedWithWebApiWhenParticipantIsNotAnOwner()
         {
             SiteDirectoryTestFixture.AddDomainExpertUserJane(this, out var userName, out var passWord);

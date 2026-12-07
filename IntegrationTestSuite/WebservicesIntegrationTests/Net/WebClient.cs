@@ -260,7 +260,48 @@ namespace WebservicesIntegrationTests.Net
         /// </returns>
         public async Task<JArray>  PostFile(Uri uri, string postJsonPath, string postFilePath)
         {
-            var response = await this.RetrieveHttpPostResponse(uri, postJsonPath, postFilePath);
+            var response = await this.RetrieveHttpPostResponse(uri, CreateJsonPart(postJsonPath), CreateFilePart(postFilePath));
+            return this.ExtractJarrayFromResponse(response);
+        }
+
+        /// <summary>
+        /// Performs a POST request on the provided <see cref="Uri"/> and uploads a file, with the file as the first part
+        /// of the multipart message and the JSON post message as the second part
+        /// </summary>
+        /// <param name="uri">
+        /// The <see cref="Uri"/> that the POST request is performed on
+        /// </param>
+        /// <param name="postJsonPath">
+        /// The path to a file that contains JSON post message.
+        /// </param>
+        /// <param name="postFilePath">
+        /// The path to a file that is uploaded.
+        /// </param>
+        /// <returns>
+        /// A <see cref="JArray"/> with the response or null if the response was empty.
+        /// </returns>
+        public async Task<JArray> PostFileBeforeJson(Uri uri, string postJsonPath, string postFilePath)
+        {
+            var response = await this.RetrieveHttpPostResponse(uri, CreateFilePart(postFilePath), CreateJsonPart(postJsonPath));
+            return this.ExtractJarrayFromResponse(response);
+        }
+
+        /// <summary>
+        /// Performs a POST request on the provided <see cref="Uri"/> with a multipart message that only holds a file:
+        /// it has no JSON post message
+        /// </summary>
+        /// <param name="uri">
+        /// The <see cref="Uri"/> that the POST request is performed on
+        /// </param>
+        /// <param name="postFilePath">
+        /// The path to a file that is uploaded.
+        /// </param>
+        /// <returns>
+        /// A <see cref="JArray"/> with the response or null if the response was empty.
+        /// </returns>
+        public async Task<JArray> PostFileWithoutJson(Uri uri, string postFilePath)
+        {
+            var response = await this.RetrieveHttpPostResponse(uri, CreateFilePart(postFilePath));
             return this.ExtractJarrayFromResponse(response);
         }
 
@@ -421,37 +462,29 @@ namespace WebservicesIntegrationTests.Net
         }
 
         /// <summary>
-        /// Performs a POST request on the provided <see cref="Uri"/> and returns a  <see cref="string"/>
+        /// Performs a multipart POST request on the provided <see cref="Uri"/> and returns the response
         /// </summary>
         /// <param name="uri">
         /// The <see cref="Uri"/> that the POST request is performed on
         /// </param>
-        /// <param name="postJsonPath">
-        /// The path to a file that contains JSON post message.
-        /// </param>
-        /// <param name="postFilePath">
-        /// The path to a file that is uploaded.
+        /// <param name="parts">
+        /// The parts of the multipart message, in the order in which they are sent
         /// </param>
         /// <returns>
         /// The <see cref="string"/>.
         /// </returns>
-        private async Task<string> RetrieveHttpPostResponse(Uri uri, string postJsonPath, string postFilePath)
+        private async Task<string> RetrieveHttpPostResponse(Uri uri, params HttpContent[] parts)
         {
             var httpClient = new HttpClient();
             var encoded = Convert.ToBase64String(Encoding.GetEncoding(Utf8).GetBytes(this.UserName + ":" + this.Password));
             httpClient.DefaultRequestHeaders.Add("Authorization", "Basic " + encoded);
 
-            var json = File.ReadAllBytes(postJsonPath);
-            var jsonContent = new ByteArrayContent(json);
-            jsonContent.Headers.Add("Content-Type", "application/json");
+            var form = new MultipartFormDataContent();
 
-            var file = File.ReadAllBytes(postFilePath);
-            var fileContent = new ByteArrayContent(file);
-            var fileName = Path.GetFileName(postFilePath);
-            fileContent.Headers.Add("Content-Type", "application/octet-stream");
-            fileContent.Headers.Add("Content-Disposition", $"attachment; filename=\"{fileName}\"");
-
-            var form = new MultipartFormDataContent { jsonContent, fileContent };
+            foreach (var part in parts)
+            {
+                form.Add(part);
+            }
 
             var httpResponse = await httpClient.PostAsync(uri, form);
 
@@ -460,6 +493,42 @@ namespace WebservicesIntegrationTests.Net
             var response = await httpResponse.Content.ReadAsStringAsync();
 
             return response;
+        }
+
+        /// <summary>
+        /// Creates the part of a multipart message that holds the JSON post message
+        /// </summary>
+        /// <param name="postJsonPath">
+        /// The path to a file that contains JSON post message.
+        /// </param>
+        /// <returns>
+        /// The <see cref="HttpContent"/>
+        /// </returns>
+        private static HttpContent CreateJsonPart(string postJsonPath)
+        {
+            var jsonContent = new ByteArrayContent(File.ReadAllBytes(postJsonPath));
+            jsonContent.Headers.Add("Content-Type", "application/json");
+
+            return jsonContent;
+        }
+
+        /// <summary>
+        /// Creates the part of a multipart message that holds a file
+        /// </summary>
+        /// <param name="postFilePath">
+        /// The path to a file that is uploaded.
+        /// </param>
+        /// <returns>
+        /// The <see cref="HttpContent"/>
+        /// </returns>
+        private static HttpContent CreateFilePart(string postFilePath)
+        {
+            var fileContent = new ByteArrayContent(File.ReadAllBytes(postFilePath));
+            var fileName = Path.GetFileName(postFilePath);
+            fileContent.Headers.Add("Content-Type", "application/octet-stream");
+            fileContent.Headers.Add("Content-Disposition", $"attachment; filename=\"{fileName}\"");
+
+            return fileContent;
         }
 
         /// <summary>
